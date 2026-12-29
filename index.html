@@ -1,0 +1,453 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>RoadGuard - Live Vehicle Safety</title>
+
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:Arial,sans-serif;background:#0b1220;color:#f8fafc}
+header{background:#020617;padding:22px 6%;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;border-bottom:1px solid #334155}
+header h1{margin:0;font-size:28px;color:#fff}
+header p{color:#cbd5e1;margin:7px 0 0}
+.live-badge{background:#14532d;color:#bbf7d0;padding:10px 14px;border-radius:20px;font-weight:bold}
+main{max-width:1250px;margin:auto;padding:24px}
+.hero,.panel,.stat-card{background:#172554;border:1px solid #334155;border-radius:16px;padding:22px;margin-bottom:22px;box-shadow:0 5px 18px #0003}
+.hero h2,.panel h2{color:#fff;margin-top:0}
+.hero h2{font-size:28px}
+.hero p,.small-note{color:#cbd5e1;line-height:1.7}
+.controls{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+input{padding:12px;border-radius:8px;border:1px solid #64748b;background:#1e293b;color:#fff;font-size:15px;min-width:200px}
+input::placeholder{color:#cbd5e1}
+button{padding:12px 17px;border:0;border-radius:8px;color:white;font-weight:bold;cursor:pointer}
+button:disabled{opacity:.5;cursor:not-allowed}
+.blue{background:#2563eb}.green{background:#16a34a}.red{background:#dc2626}.dark{background:#475569}.orange{background:#ea580c}
+.status{margin-top:17px;padding:14px;border-radius:9px;background:#1e3a8a;color:#dbeafe;line-height:1.6}
+.status.success{background:#14532d;color:#dcfce7}
+.status.warning{background:#713f12;color:#fef3c7}
+.status.danger{background:#7f1d1d;color:#fee2e2}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:15px;margin-bottom:22px}
+.stat-card{margin:0;border-top:4px solid #3b82f6;min-width:0}
+.stat-card .label{font-size:14px;color:#cbd5e1;margin-bottom:12px}
+.stat-card .value{font-size:23px;font-weight:bold;color:#fff;overflow-wrap:anywhere}
+.stat-card .unit{font-size:13px;color:#94a3b8;margin-top:8px}
+#map{height:430px;width:100%;border-radius:12px;border:1px solid #475569;z-index:1}
+.map-legend{display:flex;gap:20px;flex-wrap:wrap;margin-top:14px;color:#e2e8f0}
+.dot{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:6px}
+.warning-list{display:grid;gap:12px}
+.warning-item{padding:15px;border-radius:10px;background:#1e293b;color:#e2e8f0;border-left:5px solid #64748b;line-height:1.6}
+.warning-item strong{display:block;margin-bottom:4px;color:#fff}
+.warning-item.safe{background:#14532d;border-left-color:#22c55e;color:#dcfce7}
+.warning-item.caution{background:#713f12;border-left-color:#f59e0b;color:#fef3c7}
+.warning-item.danger{background:#7f1d1d;border-left-color:#ef4444;color:#fee2e2}
+.warning-item.safe strong,.warning-item.caution strong,.warning-item.danger strong{color:#fff}
+footer{background:#020617;text-align:center;padding:25px;color:#fff;line-height:1.8;border-top:1px solid #334155}
+footer .small-note{color:#cbd5e1}
+@media(max-width:850px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:500px){main{padding:14px}header{padding:20px}.hero,.panel,.stat-card{padding:16px}.stats{gap:10px}.stat-card .value{font-size:19px}input{width:100%}.controls button{flex:1}#map{height:350px}}
+</style>
+</head>
+
+<body>
+<header>
+  <div>
+    <h1>🚗 RoadGuard</h1>
+    <p>Live Vehicle Tracking & Road Safety System</p>
+  </div>
+  <span class="live-badge" id="liveBadge">● SYSTEM READY</span>
+</header>
+
+<main>
+<section class="hero">
+  <h2>Find danger early. Travel more safely.</h2>
+  <p>Monitor GPS location, view vehicles on the map, check speed and receive safety warnings.</p>
+</section>
+
+<section class="panel">
+  <h2>🛰️ Vehicle GPS Tracking</h2>
+  <div class="controls">
+    <input id="vehicleId" value="CAR001" maxlength="30" placeholder="Enter Vehicle ID">
+    <button class="green" id="startBtn" onclick="startTracking()">▶ Start Tracking</button>
+    <button class="red" id="stopBtn" onclick="stopTracking()" disabled>■ Stop Tracking</button>
+    <button class="blue" onclick="getMyLocation()">📍 My Location</button>
+  </div>
+  <div id="gpsStatus" class="status">Waiting to start GPS tracking. Allow location access when asked.</div>
+</section>
+
+<section class="stats">
+  <div class="stat-card"><div class="label">📍 Latitude</div><div class="value" id="latitude">--</div><div class="unit">North / South position</div></div>
+  <div class="stat-card"><div class="label">📍 Longitude</div><div class="value" id="longitude">--</div><div class="unit">East / West position</div></div>
+  <div class="stat-card"><div class="label">🚗 Vehicle Speed</div><div class="value"><span id="speed">--</span></div><div class="unit">km/h</div></div>
+  <div class="stat-card"><div class="label">🎯 GPS Accuracy</div><div class="value"><span id="accuracy">--</span></div><div class="unit">meters</div></div>
+  <div class="stat-card"><div class="label">🚙 Other Active Vehicles</div><div class="value" id="vehicleCount">0</div><div class="unit">Reported to this server</div></div>
+  <div class="stat-card"><div class="label">🆔 My Vehicle ID</div><div class="value" id="currentVehicle">CAR001</div><div class="unit">Tracking identity</div></div>
+  <div class="stat-card"><div class="label">📡 Server Connection</div><div class="value" id="serverStatus">Checking</div><div class="unit">Vehicle data service</div></div>
+  <div class="stat-card"><div class="label">⚠️ Safety Status</div><div class="value" id="safetyStatus">Waiting</div><div class="unit">Based on available readings</div></div>
+</section>
+
+<section class="panel">
+  <h2>🗺️ Live Vehicle Map</h2>
+  <p class="small-note">Blue marker: your location. Red markers: other vehicles reported to this server.</p>
+  <div id="map"></div>
+  <div class="map-legend">
+    <span><span class="dot" style="background:#3b82f6"></span>My vehicle</span>
+    <span><span class="dot" style="background:#dc2626"></span>Other vehicles</span>
+  </div>
+</section>
+
+<section class="panel">
+  <h2>⚠️ RoadGuard Warnings</h2>
+  <div class="warning-list">
+    <div class="warning-item" id="gpsWarning"><strong>📍 GPS Warning</strong>Waiting for GPS location.</div>
+    <div class="warning-item" id="speedWarning"><strong>🚗 Speed Warning</strong>Waiting for speed information.</div>
+    <div class="warning-item" id="connectionWarning"><strong>📡 Connection Warning</strong>Checking server connection.</div>
+    <div class="warning-item" id="soundWarning"><strong>🔊 Sound Warning</strong>Microphone test has not started.</div>
+    <div class="warning-item" id="roadWarning"><strong>🛣️ Road Safety Alert</strong>No live road-hazard detection is connected.</div>
+  </div>
+  <div class="controls" style="margin-top:18px">
+    <button class="orange" onclick="showDemoWarning()">⚠️ Test Road Danger Warning</button>
+    <button class="dark" onclick="resetDemoWarning()">Reset Test Warning</button>
+  </div>
+  <p class="small-note">The test button demonstrates a warning only. It does not detect real accidents or road hazards.</p>
+</section>
+
+<section class="panel">
+  <h2>🔊 Voice & Loud-Sound Test</h2>
+  <p class="small-note">Allow microphone access to measure sound loudness. This demo cannot identify a horn or siren specifically.</p>
+  <div class="controls">
+    <button class="blue" id="soundStartBtn" onclick="startSoundTest()">🎙️ Start Sound Test</button>
+    <button class="red" id="soundStopBtn" onclick="stopSoundTest()" disabled>Stop Sound Test</button>
+  </div>
+  <div class="status" id="soundStatus">Microphone is off.</div>
+</section>
+</main>
+
+<footer>
+  <strong>🚗 RoadGuard — Live Vehicle Tracking System</strong><br>
+  Find danger early. Travel more safely.<br>
+  <span class="small-note">Prototype for demonstration, not a replacement for a real road-safety system.</span>
+</footer>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+
+const map = L.map("map").setView([20.5937,78.9629],5);
+L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",{
+  attribution:"&copy; OpenStreetMap contributors",
+  maxZoom:19
+}).addTo(map);
+
+let myMarker=null, accuracyCircle=null, watchId=null, pollTimer=null;
+let tracking=false, otherMarkers={};
+let soundStream=null, soundAnimation=null, audioContext=null;
+let lastSoundWarning=0;
+
+function setWarning(id,title,message,type=""){
+  const box=$(id);
+  box.className="warning-item "+type;
+  box.replaceChildren();
+  const heading=document.createElement("strong");
+  heading.textContent=title;
+  const text=document.createElement("div");
+  text.textContent=message;
+  box.append(heading,text);
+}
+
+function startTracking(){
+  if(!navigator.geolocation){
+    $("gpsStatus").textContent="Your browser does not support GPS.";
+    setWarning("gpsWarning","📍 GPS Warning","Geolocation is not supported.","danger");
+    return;
+  }
+  const id=$("vehicleId").value.trim();
+  if(!id){alert("Please enter a Vehicle ID.");return;}
+  if(tracking)return;
+
+  tracking=true;
+  $("vehicleId").disabled=true;
+  $("currentVehicle").textContent=id;
+  $("startBtn").disabled=true;
+  $("stopBtn").disabled=false;
+  $("liveBadge").textContent="● GPS STARTING";
+  $("gpsStatus").textContent="Requesting location permission...";
+
+  watchId=navigator.geolocation.watchPosition(onPosition,onGpsError,{
+    enableHighAccuracy:true,maximumAge:2000,timeout:15000
+  });
+
+  loadVehicles();
+  pollTimer=setInterval(loadVehicles,3000);
+}
+
+function onPosition(position){
+  if(!tracking)return;
+  console.log("GPS position received:", position.coords.latitude, position.coords.longitude);
+  const c=position.coords;
+
+  const lat=c.latitude, lon=c.longitude, acc=c.accuracy;
+  const speed=c.speed==null?null:c.speed*3.6;
+
+  $("latitude").textContent=lat.toFixed(6);
+  $("longitude").textContent=lon.toFixed(6);
+  $("accuracy").textContent=acc==null?"--":acc.toFixed(1);
+  $("speed").textContent=speed==null?"--":speed.toFixed(1);
+  $("liveBadge").textContent="● GPS ACTIVE";
+  $("gpsStatus").textContent="GPS active. Updated "+new Date().toLocaleTimeString();
+  $("gpsStatus").className="status success";
+
+  setWarning("gpsWarning",acc>100?"📍 Weak GPS Accuracy":"📍 GPS Active",
+    "Latitude: "+lat.toFixed(6)+" | Longitude: "+lon.toFixed(6)+
+    " | Accuracy: "+(acc==null?"unknown":acc.toFixed(1)+" m"),
+    acc>100?"caution":"safe");
+
+  const point=[lat,lon];
+  if(!myMarker){
+    myMarker=L.marker(point).addTo(map);
+    map.setView(point,16);
+  }else myMarker.setLatLng(point);
+  myMarker.bindPopup("My vehicle: "+$("vehicleId").value);
+
+  if(!accuracyCircle){
+    accuracyCircle=L.circle(point,{radius:acc||0,color:"#60a5fa",fillOpacity:.12}).addTo(map);
+  }else{
+    accuracyCircle.setLatLng(point);
+    accuracyCircle.setRadius(acc||0);
+  }
+
+  checkSpeed(speed);
+
+  sendLocation({
+    vehicle_id:$("vehicleId").value.trim(),
+    latitude:lat,
+    longitude:lon,
+    speed:c.speed==null?0:c.speed,
+    heading:c.heading
+  });
+}
+
+function onGpsError(error){
+  const messages={
+    1:"Location permission denied. Allow location access in browser settings.",
+    2:"Location unavailable. Check your device location settings.",
+    3:"GPS timed out. Try again in an open area."
+  };
+  const message=messages[error.code]||"Unable to get your location.";
+  $("gpsStatus").textContent=message;
+  $("gpsStatus").className="status danger";
+  $("liveBadge").textContent="● GPS ISSUE";
+  setWarning("gpsWarning","📍 GPS Warning",message,"danger");
+}
+
+function getMyLocation(){
+  if(!navigator.geolocation){alert("GPS is not supported.");return;}
+  $("gpsStatus").textContent="Getting your current location...";
+  navigator.geolocation.getCurrentPosition(p=>{
+    const c=p.coords, point=[c.latitude,c.longitude];
+    $("latitude").textContent=c.latitude.toFixed(6);
+    $("longitude").textContent=c.longitude.toFixed(6);
+    $("accuracy").textContent=c.accuracy.toFixed(1);
+    map.setView(point,16);
+    if(!myMarker)myMarker=L.marker(point).addTo(map);
+    else myMarker.setLatLng(point);
+    myMarker.bindPopup("Your current location").openPopup();
+    $("gpsStatus").textContent="Current location found.";
+    $("gpsStatus").className="status success";
+    setWarning("gpsWarning","📍 Location Found",
+      "Accuracy: "+c.accuracy.toFixed(1)+" meters.","safe");
+  },onGpsError,{enableHighAccuracy:true,timeout:15000});
+}
+
+function stopTracking(){
+  tracking=false;
+  if(watchId!==null)navigator.geolocation.clearWatch(watchId);
+  if(pollTimer!==null)clearInterval(pollTimer);
+  watchId=null;pollTimer=null;
+  $("vehicleId").disabled=false;
+  $("startBtn").disabled=false;
+  $("stopBtn").disabled=true;
+  $("liveBadge").textContent="● TRACKING STOPPED";
+  $("gpsStatus").textContent="GPS tracking stopped.";
+  $("gpsStatus").className="status warning";
+  if(myMarker){map.removeLayer(myMarker);myMarker=null;}
+  if(accuracyCircle){map.removeLayer(accuracyCircle);accuracyCircle=null;}
+  $("latitude").textContent="--";
+  $("longitude").textContent="--";
+  $("speed").textContent="--";
+  $("accuracy").textContent="--";
+  $("safetyStatus").textContent="Stopped";
+  setWarning("gpsWarning","📍 GPS Stopped","Start tracking to receive new readings.","caution");
+}
+
+async function sendLocation(data){
+console.log("SENDING LOCATION", data);
+console.log("Sending location to Flask:", data);
+  try{
+    const response=await fetch("/api/location",{
+      method:"POST",
+      headers:{"Content-Type":"application/json"},
+      body:JSON.stringify(data)
+    });
+    if(!response.ok)throw new Error("HTTP "+response.status);
+    $("serverStatus").textContent="Online";
+    setWarning("connectionWarning","📡 Server Connected","Location sent successfully.","safe");
+  }catch(error){
+    $("serverStatus").textContent="Offline";
+    setWarning("connectionWarning","📡 Connection Warning",
+      "Cannot send location. Check that app.py is running and the API route exists.","danger");
+  }
+}
+
+async function loadVehicles(){
+  try{
+    const response=await fetch("/api/vehicles",{cache:"no-store"});
+    if(!response.ok)throw new Error("HTTP "+response.status);
+    const data=await response.json();
+    const vehicles=Array.isArray(data)?data:(data.vehicles||[]);
+    const myId=$("vehicleId").value.trim();
+    const active=vehicles.filter(v=>v&&v.vehicle_id&&v.vehicle_id!==myId&&
+      Number.isFinite(Number(v.latitude))&&Number.isFinite(Number(v.longitude)));
+    const ids=new Set();
+
+    active.forEach(v=>{
+      const id=String(v.vehicle_id);
+      ids.add(id);
+      const point=[Number(v.latitude),Number(v.longitude)];
+      if(!otherMarkers[id]){
+        otherMarkers[id]=L.marker(point).addTo(map);
+      }else otherMarkers[id].setLatLng(point);
+      otherMarkers[id].bindPopup(
+        "Vehicle: "+id+"<br>Latitude: "+Number(v.latitude).toFixed(6)+
+        "<br>Longitude: "+Number(v.longitude).toFixed(6)
+      );
+    });
+
+    Object.keys(otherMarkers).forEach(id=>{
+      if(!ids.has(id)){map.removeLayer(otherMarkers[id]);delete otherMarkers[id];}
+    });
+
+    $("vehicleCount").textContent=active.length;
+    $("serverStatus").textContent="Online";
+    setWarning("connectionWarning","📡 Server Connected","Vehicle data received.","safe");
+  }catch(error){
+    $("serverStatus").textContent="Offline";
+    setWarning("connectionWarning","📡 Connection Warning",
+      "Cannot load vehicle data. Check Flask and the /api/vehicles route.","danger");
+  }
+}
+
+function checkSpeed(speed){
+  if(speed==null||!Number.isFinite(speed)){
+    $("safetyStatus").textContent="No speed data";
+    setWarning("speedWarning","🚗 Speed Information",
+      "Your device has not supplied a speed reading. This is normal when stationary.","caution");
+    return;
+  }
+  if(speed>80){
+    $("safetyStatus").textContent="Caution";
+    setWarning("speedWarning","🚨 High-Speed Warning",
+      "Reported speed: "+speed.toFixed(1)+" km/h. Follow posted speed limits and road conditions.","danger");
+    speakWarning("High speed warning. Please drive carefully.");
+  }else{
+    $("safetyStatus").textContent="Monitoring";
+    setWarning("speedWarning","🚗 Speed Monitoring",
+      "Reported speed: "+speed.toFixed(1)+" km/h. Follow posted speed limits.","safe");
+  }
+}
+
+function speakWarning(message){
+  if(!("speechSynthesis" in window))return;
+  speechSynthesis.cancel();
+  speechSynthesis.speak(new SpeechSynthesisUtterance(message));
+}
+
+function showDemoWarning(){
+  setWarning("roadWarning","🚨 DEMO ROAD DANGER ALERT",
+    "This is a simulated warning, not a real hazard detection. Check your surroundings and drive carefully.","danger");
+  speakWarning("Road safety warning. This is a demonstration alert.");
+}
+
+function resetDemoWarning(){
+  setWarning("roadWarning","🛣️ Road Safety Alert",
+    "No live road-hazard detection is connected. Use the test button to demonstrate a warning.");
+}
+
+async function startSoundTest(){
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){
+    $("soundStatus").textContent="Microphone access needs localhost or HTTPS in a supported browser.";
+    return;
+  }
+  try{
+    soundStream=await navigator.mediaDevices.getUserMedia({audio:true});
+    const AudioClass=window.AudioContext||window.webkitAudioContext;
+    if(!AudioClass)throw new Error("Audio analysis is not supported.");
+    audioContext=new AudioClass();
+    if(audioContext.state==="suspended")await audioContext.resume();
+
+    const analyser=audioContext.createAnalyser();
+    analyser.fftSize=1024;
+    audioContext.createMediaStreamSource(soundStream).connect(analyser);
+    const samples=new Uint8Array(analyser.fftSize);
+    $("soundStartBtn").disabled=true;
+    $("soundStopBtn").disabled=false;
+
+    function measure(){
+      if(!soundStream)return;
+      analyser.getByteTimeDomainData(samples);
+      let sum=0;
+      for(let i=0;i<samples.length;i++){
+        const value=(samples[i]-128)/128;
+        sum+=value*value;
+      }
+      const level=Math.min(100,Math.round(Math.sqrt(sum/samples.length)*300));
+      $("soundStatus").textContent="Relative loudness level: "+level+"% (not calibrated decibels).";
+
+      if(level>35&&Date.now()-lastSoundWarning>5000){
+        lastSoundWarning=Date.now();
+        setWarning("soundWarning","🔊 LOUD SOUND WARNING",
+          "A loud sound was detected. It could be a horn, voice or other noise.","caution");
+        speakWarning("Loud sound warning. Pay attention to your surroundings.");
+      }
+      soundAnimation=requestAnimationFrame(measure);
+    }
+    setWarning("soundWarning","🔊 Microphone Active",
+      "Listening for loud sounds; sound source is not identified.","safe");
+    measure();
+  }catch(error){
+    $("soundStatus").textContent="Microphone error: "+error.message;
+    setWarning("soundWarning","🔊 Microphone Warning",
+      "Allow microphone access and try again.","danger");
+    stopSoundTest();
+  }
+}
+
+function stopSoundTest(){
+  if(soundAnimation!==null)cancelAnimationFrame(soundAnimation);
+  soundAnimation=null;
+  if(soundStream)soundStream.getTracks().forEach(t=>t.stop());
+  soundStream=null;
+  if(audioContext)audioContext.close().catch(()=>{});
+  audioContext=null;
+  $("soundStartBtn").disabled=false;
+  $("soundStopBtn").disabled=true;
+  $("soundStatus").textContent="Microphone test stopped.";
+  setWarning("soundWarning","🔊 Sound Test Stopped","Microphone is off.");
+}
+
+setWarning("gpsWarning","📍 GPS Warning","Waiting for GPS location.");
+setWarning("speedWarning","🚗 Speed Warning","Waiting for speed information.");
+setWarning("connectionWarning","📡 Connection Status","Checking server connection.");
+loadVehicles();
+
+window.addEventListener("beforeunload",()=>{
+  if(watchId!==null)navigator.geolocation.clearWatch(watchId);
+  if(pollTimer!==null)clearInterval(pollTimer);
+  if(soundStream)soundStream.getTracks().forEach(t=>t.stop());
+});
+</script>
+</body>
+</html>
